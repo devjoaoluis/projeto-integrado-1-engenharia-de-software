@@ -1,9 +1,11 @@
 import crypto from "node:crypto";
+import fs from "node:fs/promises";
 import path from "node:path";
 import { PropertyPayment } from "../../domain/entities/PropertyHistory";
 import { IPropertyHistoryRepository } from "../../domain/repositories/IPropertyHistoryRepository";
 import { IRentalRepository } from "../../domain/repositories/IRentalRepository";
 import { IFileStorage } from "../../domain/repositories/IFileStorage";
+import { LocalFileStorage } from "../../infrastructure/filesystem/LocalFileStorage";
 import { ListPayments } from "./ListPayments";
 
 export interface SettleRentalInstallmentInput {
@@ -92,7 +94,17 @@ export class SettleRentalInstallment {
       if (![".pdf", ".png", ".jpg", ".jpeg"].includes(extension)) {
         throw new Error("O comprovante deve ser PDF, PNG ou JPG.");
       }
-      if (!(await this.fileStorage.exists(input.receiptSourcePath))) {
+      if (this.fileStorage instanceof LocalFileStorage) {
+        let sourceStat;
+        try {
+          sourceStat = await fs.stat(input.receiptSourcePath);
+        } catch {
+          throw new Error("O arquivo do comprovante não foi encontrado.");
+        }
+        if (!sourceStat.isFile() || sourceStat.size <= 0) {
+          throw new Error("O arquivo do comprovante é inválido ou está vazio.");
+        }
+      } else if (!(await this.fileStorage.exists(input.receiptSourcePath))) {
         throw new Error("O arquivo do comprovante não foi encontrado.");
       }
       receiptPath = await this.fileStorage.save(

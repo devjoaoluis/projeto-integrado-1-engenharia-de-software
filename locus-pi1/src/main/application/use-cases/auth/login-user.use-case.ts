@@ -18,11 +18,12 @@ export class LoginUser {
   ) {}
 
   async execute(dto: LoginUserDTO): Promise<Session> {
-    if (!dto.email || !dto.senha) {
+    const emailNormalizado = typeof dto?.email === "string" ? dto.email.trim().toLowerCase() : "";
+    if (!emailNormalizado || !dto?.senha) {
       throw new InvalidCredentialsError();
     }
 
-    const user = await this.userRepository.findByEmail(dto.email);
+    const user = await this.userRepository.findByEmail(emailNormalizado);
     if (!user) {
       throw new InvalidCredentialsError();
     }
