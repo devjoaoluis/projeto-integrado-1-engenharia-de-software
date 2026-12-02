@@ -24,20 +24,21 @@ import { LocalFileStorage } from "../../infrastructure/filesystem/LocalFileStora
 export function registerPropertiesIpc() {
   const propertyRepo = new DrizzlePropertyRepository();
   const propertyMediaRepo = new DrizzlePropertyMediaRepository();
+  const rentalRepo = new DrizzleRentalRepository();
   const fileStorage = new LocalFileStorage();
 
   const createProperty = new CreateProperty(propertyRepo);
   const getProperty = new GetProperty(propertyRepo);
   const listProperties = new ListProperties(propertyRepo);
   const searchProperties = new SearchProperties(propertyRepo);
-  const updateProperty = new UpdateProperty(propertyRepo);
+  const updateProperty = new UpdateProperty(propertyRepo, rentalRepo);
 
   const deleteProperty = new DeleteProperty(
     propertyRepo,
     propertyMediaRepo,
     fileStorage,
     new DrizzlePropertyHistoryRepository(),
-    new DrizzleRentalRepository()
+    rentalRepo
   );
 
   // CREATE

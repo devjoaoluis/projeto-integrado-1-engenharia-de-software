@@ -38,6 +38,9 @@ export class SettleOverdueDebt {
     }
 
     const paidAt = input.paidAt ?? Date.now();
+    if (!Number.isSafeInteger(paidAt) || paidAt < 0) {
+      throw new Error("A data de pagamento informada é inválida.");
+    }
 
     // 1. Obter débitos em aberto para a locação na data de pagamento
     const checkResult = await this.checkOverdueRents.execute({
@@ -55,16 +58,36 @@ export class SettleOverdueDebt {
       );
     }
 
+    if (!targetDebt.contractId) {
+      throw new Error("Contrato vinculado ao débito não encontrado.");
+    }
+
     const finalAmount = targetDebt.totalAmount;
-    if (input.amount !== undefined && Math.abs(input.amount - finalAmount) > 0.01) {
+    if (
+      input.amount !== undefined &&
+      (typeof input.amount !== "number" ||
+        !Number.isFinite(input.amount) ||
+        Math.abs(input.amount - finalAmount) > 0.01)
+    ) {
       throw new Error("O valor da baixa deve corresponder ao total atualizado do débito.");
     }
+
+    const rentAmountCents = Math.round(targetDebt.originalAmount * 100);
+    const fineAmountCents = Math.round(targetDebt.fineAmount * 100);
+    const interestAmountCents = Math.round(targetDebt.interestAmount * 100);
+    const amountCents = rentAmountCents + fineAmountCents + interestAmountCents;
 
     const payment: PropertyPayment = {
       id: crypto.randomUUID(),
       propertyId: targetDebt.propertyId,
-      contractId: targetDebt.contractId || "",
-      amount: finalAmount,
+      contractId: targetDebt.contractId,
+      amount: amountCents / 100,
+      amountCents,
+      principalAmountCents: rentAmountCents,
+      rentAmountCents,
+      expensesAmountCents: 0,
+      fineAmountCents,
+      interestAmountCents,
       paidAt,
       description: input.description || `Baixa manual de aluguel - ${targetDebt.referenceMonth}`,
       createdAt: Date.now(),

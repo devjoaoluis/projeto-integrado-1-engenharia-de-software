@@ -62,13 +62,36 @@ export class TerminateRental {
 
     if (!rental && targetTenantId) {
       const allRentals = await this.rentalRepository.findAll();
-      rental = allRentals.find(
-        (r) => r.tenantId === targetTenantId && (!r.endDate || r.endDate >= r.startDate)
-      ) ?? null;
+      for (const r of allRentals) {
+        if (r.tenantId !== targetTenantId) continue;
+        if (this.historyRepository) {
+          const history = await this.historyRepository.findByPropertyId(r.propertyId);
+          const contract = history.contracts.find((c) => c.rentalId === r.id);
+          if (contract && contract.status !== "ACTIVE") continue;
+        }
+        rental = r;
+        break;
+      }
     }
 
     if (!rental) {
       throw new Error("Contrato de locação ativo não encontrado ou já encerrado para este locatário/imóvel.");
+    }
+
+    // HU-14: Validar se o contrato/vínculo está ativo antes de permitir o encerramento
+    if (this.historyRepository) {
+      const history = await this.historyRepository.findByPropertyId(rental.propertyId);
+      const contract = history.contracts.find((c) => c.rentalId === rental.id);
+      if (contract && contract.status !== "ACTIVE") {
+        throw new Error("Este contrato de locação já foi encerrado ou cancelado.");
+      }
+    }
+
+    // Impedir encerramento de locação principal enquanto houver sublocação ativa vinculada
+    const propertyRentals = await this.rentalRepository.findByPropertyId(rental.propertyId);
+    const hasActiveSublet = propertyRentals.some((r) => r.id !== rental.id && r.parentRentalId === rental.id);
+    if (hasActiveSublet) {
+      throw new Error("Não é possível encerrar a locação principal enquanto houver sublocação ativa vinculada.");
     }
 
     // RN03: Se as chaves foram entregues, a vistoria de saída é obrigatória para encerrar a locação
@@ -94,6 +117,9 @@ export class TerminateRental {
     }
 
     const cancelledAt = input.cancelledAt ?? Date.now();
+    if (!Number.isSafeInteger(cancelledAt) || cancelledAt < 0) {
+      throw new Error("A data de rescisão informada é inválida.");
+    }
     const status: "ENDED" | "CANCELLED" = cancelledAt > rental.startDate ? "ENDED" : "CANCELLED";
     const endDate = cancelledAt > rental.startDate ? cancelledAt : null;
 

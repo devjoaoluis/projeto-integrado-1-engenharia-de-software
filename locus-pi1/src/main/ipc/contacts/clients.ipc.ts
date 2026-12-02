@@ -28,7 +28,7 @@ export function registerClientsIpc() {
   const getClient = new GetClient(clientRepo);
   const listClients = new ListClients(clientRepo);
   const updateClient = new UpdateClient(clientRepo, guarantorRepo);
-  const deleteClient = new DeleteClient(clientRepo);
+  const deleteClient = new DeleteClient(clientRepo, rentalRepo, historyRepo);
   const terminateRental = new TerminateRental(rentalRepo, inspectionRepo, historyRepo, clientRepo, propertyRepo);
   const getTenantActiveContract = new GetTenantActiveContract(clientRepo, propertyRepo, rentalRepo, historyRepo);
 

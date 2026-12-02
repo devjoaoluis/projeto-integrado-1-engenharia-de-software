@@ -63,13 +63,21 @@ export class GetRentalTerminationSummary {
     if (typeof rentalId !== "string" || !rentalId.trim()) {
       throw new Error("Rental id is required");
     }
+    if (!Number.isFinite(currentTimestamp) || currentTimestamp < 0) {
+      throw new Error("Invalid reference timestamp");
+    }
 
     let rental = await this.rentalRepository.findById(rentalId);
     if (!rental) {
       const allRentals = await this.rentalRepository.findAll();
-      rental = allRentals.find(
-        (r) => r.tenantId === rentalId && (!r.endDate || r.endDate >= r.startDate)
-      ) ?? null;
+      for (const r of allRentals) {
+        if (r.tenantId !== rentalId) continue;
+        const history = await this.historyRepository.findByPropertyId(r.propertyId);
+        const contract = history.contracts.find((c) => c.rentalId === r.id);
+        if (contract && contract.status !== "ACTIVE") continue;
+        rental = r;
+        break;
+      }
       if (!rental) {
         throw new Error(`Rental with id ${rentalId} not found`);
       }
@@ -80,10 +88,12 @@ export class GetRentalTerminationSummary {
     const contract = history.contracts.find((c) => c.rentalId === rental.id) ?? null;
     const contractId = contract ? contract.id : null;
 
-    // Filtra os pagamentos associados a este contrato (ou ao imóvel desta locação)
-    const contractPayments = history.payments.filter((p) =>
-      contractId ? p.contractId === contractId : p.propertyId === rental.propertyId
-    );
+    // Filtra apenas pagamentos não estornados associados a este contrato
+    const contractPayments = history.payments.filter((p) => {
+      if (p.reversedAt != null) return false;
+      if (contractId) return p.contractId === contractId;
+      return !p.contractId && p.propertyId === rental.propertyId;
+    });
 
     const paidPayments: RentalPaymentRecord[] = contractPayments.map((p) => ({
       id: p.id,

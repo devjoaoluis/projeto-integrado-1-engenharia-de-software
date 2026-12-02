@@ -74,7 +74,7 @@ CREATE TABLE IF NOT EXISTS "property_payments" (
 	FOREIGN KEY ("contract_id","property_id") REFERENCES "property_contracts"("id","property_id") ON UPDATE no action ON DELETE restrict,
 	CONSTRAINT "property_payments_amount_check" CHECK("property_payments"."amount" > 0),
 	CONSTRAINT "property_payments_amount_cents_check" CHECK("property_payments"."amount_cents" IS NULL OR "property_payments"."amount_cents" > 0),
-	CONSTRAINT "property_payments_reversal_check" CHECK(("property_payments"."reversed_at" IS NULL AND "property_payments"."reversed_by" IS NULL) OR ("property_payments"."reversed_at" >= 0 AND "property_payments"."reversed_by" IS NOT NULL)),
+	CONSTRAINT "property_payments_reversal_check" CHECK(("property_payments"."reversed_at" IS NULL AND "property_payments"."reversed_by" IS NULL) OR ("property_payments"."reversed_at" >= 0)),
 	CONSTRAINT "property_payments_date_check" CHECK("property_payments"."paid_at" >= 0)
 );
 
