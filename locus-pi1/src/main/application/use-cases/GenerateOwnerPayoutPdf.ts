@@ -8,6 +8,10 @@ import { OwnerPayoutReport } from "../../domain/entities/OwnerPayoutReport";
  */
 export class GenerateOwnerPayoutPdf {
   async execute(report: OwnerPayoutReport): Promise<Uint8Array> {
+    if (!report || typeof report !== "object" || !report.owner) {
+      throw new Error("Os dados do relatório de repasse são obrigatórios para gerar o PDF.");
+    }
+
     const pdfDoc = await PDFDocument.create();
     const regularFont = await pdfDoc.embedFont(StandardFonts.Helvetica);
     const boldFont = await pdfDoc.embedFont(StandardFonts.HelveticaBold);
@@ -30,14 +34,18 @@ export class GenerateOwnerPayoutPdf {
     };
 
     const formatMoney = (val: number): string => {
-      const fixed = val.toFixed(2);
+      const safeVal = Number.isFinite(val) ? val : 0;
+      const sign = safeVal < 0 ? "-" : "";
+      const fixed = Math.abs(safeVal).toFixed(2);
       const [intPart, decPart] = fixed.split(".");
       const formattedInt = intPart.replace(/\B(?=(\d{3})+(?!\d))/g, ".");
-      return `R$ ${formattedInt},${decPart}`;
+      return `${sign}R$ ${formattedInt},${decPart}`;
     };
 
     const formatDate = (timestamp: number): string => {
+      if (!Number.isFinite(timestamp)) return "-";
       const d = new Date(timestamp);
+      if (Number.isNaN(d.getTime())) return "-";
       const day = String(d.getUTCDate()).padStart(2, "0");
       const month = String(d.getUTCMonth() + 1).padStart(2, "0");
       const year = d.getUTCFullYear();

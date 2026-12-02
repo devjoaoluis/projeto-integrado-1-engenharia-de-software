@@ -36,9 +36,22 @@ export class GetOwnerPayoutReport {
   ) {}
 
   async execute(input: GetOwnerPayoutReportInput): Promise<OwnerPayoutReport> {
-    const ownerId = input.ownerId?.trim();
+    if (!input || typeof input !== "object") {
+      throw new Error("Os parâmetros do relatório de repasse são obrigatórios.");
+    }
+
+    const ownerId = typeof input.ownerId === "string" ? input.ownerId.trim() : "";
     if (!ownerId) {
       throw new Error("O identificador do proprietário (ownerId) é obrigatório.");
+    }
+
+    if (
+      input.currentTimestamp !== undefined
+      && (typeof input.currentTimestamp !== "number"
+        || !Number.isFinite(input.currentTimestamp)
+        || input.currentTimestamp < 0)
+    ) {
+      throw new Error("O timestamp de referência informado é inválido.");
     }
 
     const owner = await this.ownerRepository.findById(ownerId);
@@ -132,7 +145,8 @@ export class GetOwnerPayoutReport {
         }
 
         const grossCents = payment.amountCents ?? Math.round(payment.amount * 100);
-        const adminFeeCents = calculateFeeCents(grossCents, feeBasisPoints);
+        const feeBaseCents = payment.rentAmountCents ?? payment.principalAmountCents ?? grossCents;
+        const adminFeeCents = calculateFeeCents(feeBaseCents, feeBasisPoints);
         const netCents = grossCents - adminFeeCents;
 
         totalGrossCents += grossCents;
@@ -200,19 +214,26 @@ export class GetOwnerPayoutReport {
     let month: number | undefined = input.month;
     let year: number | undefined = input.year;
 
-    if (input.referenceMonth?.trim()) {
+    if (input.referenceMonth !== undefined && input.referenceMonth !== null) {
+      if (typeof input.referenceMonth !== "string") {
+        throw new Error("Competência de referência inválida. Use o formato MM/YYYY ou YYYY-MM.");
+      }
       const ref = input.referenceMonth.trim();
-      // Formato "MM/YYYY" ou "M/YYYY"
-      const slashMatch = ref.match(/^(\d{1,2})\/(\d{4})$/);
-      if (slashMatch) {
-        month = parseInt(slashMatch[1], 10);
-        year = parseInt(slashMatch[2], 10);
-      } else {
-        // Formato "YYYY-MM" ou "YYYY/MM"
-        const dashMatch = ref.match(/^(\d{4})[-/](\d{1,2})$/);
-        if (dashMatch) {
-          year = parseInt(dashMatch[1], 10);
-          month = parseInt(dashMatch[2], 10);
+      if (ref.length > 0) {
+        // Formato "MM/YYYY" ou "M/YYYY"
+        const slashMatch = ref.match(/^(\d{1,2})\/(\d{4})$/);
+        if (slashMatch) {
+          month = parseInt(slashMatch[1], 10);
+          year = parseInt(slashMatch[2], 10);
+        } else {
+          // Formato "YYYY-MM" ou "YYYY/MM"
+          const dashMatch = ref.match(/^(\d{4})[-/](\d{1,2})$/);
+          if (dashMatch) {
+            year = parseInt(dashMatch[1], 10);
+            month = parseInt(dashMatch[2], 10);
+          } else {
+            throw new Error(`Competência de referência inválida: "${ref}". Use o formato MM/YYYY ou YYYY-MM.`);
+          }
         }
       }
     }
@@ -223,11 +244,11 @@ export class GetOwnerPayoutReport {
       if (year === undefined) year = refDate.getUTCFullYear();
     }
 
-    if (month < 1 || month > 12) {
+    if (typeof month !== "number" || !Number.isInteger(month) || month < 1 || month > 12) {
       throw new Error(`Mês de referência inválido: ${month}. O mês deve estar entre 1 e 12.`);
     }
 
-    if (year < 1900 || year > 2200) {
+    if (typeof year !== "number" || !Number.isInteger(year) || year < 1900 || year > 2200) {
       throw new Error(`Ano de referência inválido: ${year}.`);
     }
 

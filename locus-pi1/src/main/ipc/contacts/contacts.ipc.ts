@@ -1,5 +1,6 @@
 import { dialog, ipcMain } from "electron";
 import fs from "node:fs";
+import path from "node:path";
 import { CreateContact, CreateContactDTO } from "../../application/use-cases/CreateContact";
 import { UpdateContact, UpdateContactDTO } from "../../application/use-cases/UpdateContact";
 import { GetContact } from "../../application/use-cases/GetContact";
@@ -19,7 +20,6 @@ import { DrizzleRentalRepository } from "../../infrastructure/repositories/Drizz
 import { DrizzleFinancialRepository } from "../../infrastructure/repositories/DrizzleFinancialRepository";
 
 export interface ExportOwnerPayoutPdfParams extends GetOwnerPayoutReportInput {
-  targetPath?: string;
   defaultFileName?: string;
 }
 
@@ -109,29 +109,37 @@ export function registerContactsIpc() {
     const report = await getOwnerPayoutReport.execute(params);
     const pdfBytes = await generateOwnerPayoutPdf.execute(report);
 
-    let targetPath = params.targetPath;
-    if (!targetPath) {
-      const sanitizedName = (report.owner.name || "Proprietario").replace(/[^a-zA-Z0-9_-]/g, "_");
-      const sanitizedRef = report.referenceMonth.replace(/[^a-zA-Z0-9_-]/g, "_");
-      const defaultName = params.defaultFileName || `Relatorio_Repasse_${sanitizedName}_${sanitizedRef}.pdf`;
+    const sanitizedName = (report.owner.name || "Proprietario")
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .replace(/[^a-zA-Z0-9_-]/g, "_")
+      .replace(/^_+|_+$/g, "") || "Proprietario";
+    const sanitizedRef = report.referenceMonth.replace(/[^a-zA-Z0-9_-]/g, "_");
+    const fallbackName = `Relatorio_Repasse_${sanitizedName}_${sanitizedRef}.pdf`;
 
-      if (dialog && typeof dialog.showSaveDialog === "function") {
-        const result = await dialog.showSaveDialog({
-          title: "Salvar Relatório de Repasse ao Proprietário",
-          defaultPath: defaultName,
-          filters: [{ name: "Documentos PDF (*.pdf)", extensions: ["pdf"] }],
-        });
-        if (result.canceled || !result.filePath) {
-          return { canceled: true };
-        }
-        targetPath = result.filePath;
-      } else {
-        targetPath = defaultName;
+    let defaultName = fallbackName;
+    if (typeof params?.defaultFileName === "string" && params.defaultFileName.trim()) {
+      const base = path.basename(params.defaultFileName.trim()).replace(/[^a-zA-Z0-9._-]/g, "_");
+      if (base && base !== "." && base !== "..") {
+        defaultName = base.toLowerCase().endsWith(".pdf") ? base : `${base}.pdf`;
       }
     }
 
-    await fs.promises.writeFile(targetPath, Buffer.from(pdfBytes));
-    return { success: true, filePath: targetPath, report };
+    if (!dialog || typeof dialog.showSaveDialog !== "function") {
+      return { canceled: true };
+    }
+
+    const result = await dialog.showSaveDialog({
+      title: "Salvar Relatório de Repasse ao Proprietário",
+      defaultPath: defaultName,
+      filters: [{ name: "Documentos PDF (*.pdf)", extensions: ["pdf"] }],
+    });
+    if (result.canceled || !result.filePath) {
+      return { canceled: true };
+    }
+
+    await fs.promises.writeFile(result.filePath, Buffer.from(pdfBytes));
+    return { success: true, filePath: result.filePath, report };
   };
 
   ipcMain.handle("owners:export-payout-pdf", async (_, params: ExportOwnerPayoutPdfParams) =>

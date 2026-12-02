@@ -779,4 +779,86 @@ describe("HU-16: Relatório Mensal de Repasse ao Proprietário (RF18)", () => {
       },
     );
   });
+
+  it("incide a taxa de administração apenas sobre o aluguel quando o pagamento detalha despesas e multa em centavos", async () => {
+    const { historyRepo, getOwnerPayoutReport, owner1 } = setup();
+    const marchTimestamp = Date.UTC(2026, 2, 10);
+
+    // Total R$ 4.000,00 = R$ 3.500,00 aluguel + R$ 400,00 condomínio + R$ 100,00 multa
+    historyRepo.payments.push({
+      id: "pay-detailed",
+      propertyId: "prop-1",
+      contractId: "contract-1",
+      referenceMonth: "03/2026",
+      amount: 4000.0,
+      amountCents: 400_000,
+      principalAmountCents: 390_000,
+      rentAmountCents: 350_000,
+      expensesAmountCents: 40_000,
+      fineAmountCents: 10_000,
+      interestAmountCents: 0,
+      paidAt: marchTimestamp,
+      description: "Aluguel + condomínio + multa 03/2026",
+      createdAt: marchTimestamp,
+    });
+
+    const report = await getOwnerPayoutReport.execute({
+      ownerId: owner1.id,
+      referenceMonth: "03/2026",
+      adminFeePercent: 12,
+    });
+
+    assert.strictEqual(report.totalGrossAmount, 4000.0);
+    // 12% sobre R$ 3.500,00 = R$ 420,00
+    assert.strictEqual(report.totalAdminFeeAmount, 420.0);
+    // R$ 4.000,00 - R$ 420,00 = R$ 3.580,00
+    assert.strictEqual(report.totalNetAmount, 3580.0);
+  });
+
+  it("rejeita competência malformada, mês/ano NaN ou fracionário e timestamp inválido", async () => {
+    const { getOwnerPayoutReport, owner1 } = setup();
+
+    await assert.rejects(
+      async () => {
+        await getOwnerPayoutReport.execute({
+          ownerId: owner1.id,
+          referenceMonth: "invalido",
+        });
+      },
+      /Competência de referência inválida/,
+    );
+
+    await assert.rejects(
+      async () => {
+        await getOwnerPayoutReport.execute({
+          ownerId: owner1.id,
+          month: Number.NaN,
+          year: 2026,
+        });
+      },
+      /Mês de referência inválido/,
+    );
+
+    await assert.rejects(
+      async () => {
+        await getOwnerPayoutReport.execute({
+          ownerId: owner1.id,
+          month: 3.5,
+          year: 2026,
+        });
+      },
+      /Mês de referência inválido/,
+    );
+
+    await assert.rejects(
+      async () => {
+        await getOwnerPayoutReport.execute({
+          ownerId: owner1.id,
+          referenceMonth: "03/2026",
+          currentTimestamp: Number.NaN,
+        });
+      },
+      /timestamp de referência/i,
+    );
+  });
 });
