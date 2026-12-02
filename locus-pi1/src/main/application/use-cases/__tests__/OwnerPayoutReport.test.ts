@@ -861,4 +861,44 @@ describe("HU-16: Relatório Mensal de Repasse ao Proprietário (RF18)", () => {
       /timestamp de referência/i,
     );
   });
+
+  it("normaliza referenceMonth do pagamento em formatos alternativos (YYYY-MM e M/YYYY)", async () => {
+    const { historyRepo, getOwnerPayoutReport, owner1 } = setup();
+    const marchTimestamp = Date.UTC(2026, 2, 10);
+
+    historyRepo.payments.push(
+      {
+        id: "pay-iso",
+        propertyId: "prop-1",
+        contractId: "contract-1",
+        amount: 2000.0,
+        amountCents: 200_000,
+        paidAt: marchTimestamp,
+        referenceMonth: "2026-03",
+        description: "Aluguel março",
+        createdAt: marchTimestamp,
+      },
+      {
+        id: "pay-short",
+        propertyId: "prop-2",
+        contractId: "contract-2",
+        amount: 1000.0,
+        amountCents: 100_000,
+        paidAt: marchTimestamp,
+        referenceMonth: "3/2026",
+        description: "Aluguel março",
+        createdAt: marchTimestamp,
+      },
+    );
+
+    const report = await getOwnerPayoutReport.execute({
+      ownerId: owner1.id,
+      referenceMonth: "03/2026",
+    });
+
+    assert.strictEqual(report.totalPaymentsCount, 2);
+    assert.strictEqual(report.totalGrossAmount, 3000.0);
+    assert.strictEqual(report.totalAdminFeeAmount, 300.0);
+    assert.strictEqual(report.totalNetAmount, 2700.0);
+  });
 });

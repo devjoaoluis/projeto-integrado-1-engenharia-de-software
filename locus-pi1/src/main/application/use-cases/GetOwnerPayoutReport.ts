@@ -8,7 +8,32 @@ import { OwnerPayoutReport, OwnerPayoutItem } from "../../domain/entities/OwnerP
 const DEFAULT_ADMIN_FEE_BASIS_POINTS = 1_000; // 10%
 
 function calculateFeeCents(amountCents: number, feeBasisPoints: number): number {
-  return Number((BigInt(amountCents) * BigInt(feeBasisPoints) + 5_000n) / 10_000n);
+  const safeAmountCents = Number.isFinite(amountCents) ? Math.round(amountCents) : 0;
+  const safeFeeBasisPoints = Number.isFinite(feeBasisPoints) ? Math.round(feeBasisPoints) : 0;
+  return Number((BigInt(safeAmountCents) * BigInt(safeFeeBasisPoints) + 5_000n) / 10_000n);
+}
+
+function parseMonthYearFromString(raw: string): { month: number; year: number } | null {
+  const ref = raw.trim();
+  if (!ref) return null;
+
+  let month: number;
+  let year: number;
+  const slashMatch = ref.match(/^(\d{1,2})\/(\d{4})$/);
+  if (slashMatch) {
+    month = parseInt(slashMatch[1], 10);
+    year = parseInt(slashMatch[2], 10);
+  } else {
+    const dashMatch = ref.match(/^(\d{4})[-/](\d{1,2})$/);
+    if (!dashMatch) return null;
+    year = parseInt(dashMatch[1], 10);
+    month = parseInt(dashMatch[2], 10);
+  }
+
+  if (month < 1 || month > 12 || year < 1900 || year > 2200) {
+    return null;
+  }
+  return { month, year };
 }
 
 export interface GetOwnerPayoutReportInput {
@@ -104,7 +129,13 @@ export class GetOwnerPayoutReport {
       // Pagamentos efetivamente recebidos (não estornados) dentro da competência mensal
       const matchedPayments = history.payments.filter((payment) => {
         if (payment.reversedAt != null) return false;
-        if (payment.referenceMonth) return payment.referenceMonth === normalizedReferenceMonth;
+        if (typeof payment.referenceMonth === "string" && payment.referenceMonth.trim()) {
+          const parsedPaymentRef = parseMonthYearFromString(payment.referenceMonth);
+          if (parsedPaymentRef) {
+            const normalizedPaymentRef = `${String(parsedPaymentRef.month).padStart(2, "0")}/${parsedPaymentRef.year}`;
+            return normalizedPaymentRef === normalizedReferenceMonth;
+          }
+        }
 
         // Checagem 1: timestamp do pagamento dentro do mês de referência
         const paidAtDate = new Date(payment.paidAt);
@@ -144,8 +175,8 @@ export class GetOwnerPayoutReport {
           }
         }
 
-        const grossCents = payment.amountCents ?? Math.round(payment.amount * 100);
-        const feeBaseCents = payment.rentAmountCents ?? payment.principalAmountCents ?? grossCents;
+        const grossCents = Math.round(payment.amountCents ?? Math.round(payment.amount * 100));
+        const feeBaseCents = Math.round(payment.rentAmountCents ?? payment.principalAmountCents ?? grossCents);
         const adminFeeCents = calculateFeeCents(feeBaseCents, feeBasisPoints);
         const netCents = grossCents - adminFeeCents;
 
@@ -220,21 +251,12 @@ export class GetOwnerPayoutReport {
       }
       const ref = input.referenceMonth.trim();
       if (ref.length > 0) {
-        // Formato "MM/YYYY" ou "M/YYYY"
-        const slashMatch = ref.match(/^(\d{1,2})\/(\d{4})$/);
-        if (slashMatch) {
-          month = parseInt(slashMatch[1], 10);
-          year = parseInt(slashMatch[2], 10);
-        } else {
-          // Formato "YYYY-MM" ou "YYYY/MM"
-          const dashMatch = ref.match(/^(\d{4})[-/](\d{1,2})$/);
-          if (dashMatch) {
-            year = parseInt(dashMatch[1], 10);
-            month = parseInt(dashMatch[2], 10);
-          } else {
-            throw new Error(`Competência de referência inválida: "${ref}". Use o formato MM/YYYY ou YYYY-MM.`);
-          }
+        const parsed = parseMonthYearFromString(ref);
+        if (!parsed) {
+          throw new Error(`Competência de referência inválida: "${ref}". Use o formato MM/YYYY ou YYYY-MM.`);
         }
+        month = parsed.month;
+        year = parsed.year;
       }
     }
 
