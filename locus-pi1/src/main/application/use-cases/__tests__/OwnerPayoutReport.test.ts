@@ -16,6 +16,16 @@ import { IOwnerRepository } from "../../../domain/repositories/IOwnerRepository"
 import { IPropertyRepository } from "../../../domain/repositories/IPropertyRepository";
 import { IPropertyHistoryRepository } from "../../../domain/repositories/IPropertyHistoryRepository";
 import { IClientRepository } from "../../../domain/repositories/IClientRepository";
+import {
+  ContractFinancialSettingsUpdate,
+  GlobalFinancialSettingsUpdate,
+  IFinancialRepository,
+} from "../../../domain/repositories/IFinancialRepository";
+import {
+  ContractFinancialSettings,
+  GlobalFinancialSettings,
+  InstallmentItem,
+} from "../../../domain/entities/FinancialSettings";
 
 class MockOwnerRepository implements IOwnerRepository {
   owners: Contact[] = [];
@@ -129,6 +139,44 @@ class MockClientRepository implements IClientRepository {
   async delete(id: string): Promise<void> {
     this.clients = this.clients.filter((c) => c.id !== id);
   }
+}
+
+class MockFinancialRepository implements IFinancialRepository {
+  settings: GlobalFinancialSettings = {
+    graceDays: 3,
+    fineRateBasisPoints: 1_000,
+    monthlyInterestBasisPoints: 100,
+    adminFeeBasisPoints: 1_000,
+    updatedAt: 1700000000000,
+    updatedBy: null,
+  };
+
+  async getGlobalSettings(): Promise<GlobalFinancialSettings> {
+    return this.settings;
+  }
+  async getContractSettings(): Promise<ContractFinancialSettings | null> {
+    return null;
+  }
+  async updateGlobalSettings(settings: GlobalFinancialSettingsUpdate): Promise<GlobalFinancialSettings> {
+    this.settings = { ...this.settings, ...settings };
+    return this.settings;
+  }
+  async updateContractSettings(
+    _contractId: string,
+    settings: ContractFinancialSettingsUpdate,
+  ): Promise<ContractFinancialSettings> {
+    return { ...settings, updatedAt: Date.now(), updatedBy: settings.updatedBy ?? null };
+  }
+  async listInstallmentItems(): Promise<InstallmentItem[]> {
+    return [];
+  }
+  async findInstallmentItemById(): Promise<InstallmentItem | null> {
+    return null;
+  }
+  async createInstallmentItem(item: InstallmentItem): Promise<InstallmentItem> {
+    return item;
+  }
+  async voidInstallmentItem(): Promise<void> {}
 }
 
 describe("HU-16: Relatório Mensal de Repasse ao Proprietário (RF18)", () => {
@@ -584,5 +632,151 @@ describe("HU-16: Relatório Mensal de Repasse ao Proprietário (RF18)", () => {
     assert.ok(pdfBytes instanceof Uint8Array);
     const magicHeader = Buffer.from(pdfBytes.slice(0, 5)).toString("utf-8");
     assert.strictEqual(magicHeader, "%PDF-");
+  });
+
+  it("ignora pagamentos estornados (reversedAt preenchido) ao consolidar o repasse", async () => {
+    const { historyRepo, getOwnerPayoutReport, owner1 } = setup();
+    const marchTimestamp = Date.UTC(2026, 2, 10);
+
+    historyRepo.payments.push(
+      {
+        id: "pay-active",
+        propertyId: "prop-1",
+        contractId: "contract-1",
+        amount: 3500.0,
+        amountCents: 350_000,
+        paidAt: marchTimestamp,
+        referenceMonth: "03/2026",
+        description: "Recebimento de aluguel - 03/2026",
+        createdAt: marchTimestamp,
+      },
+      {
+        id: "pay-reversed",
+        propertyId: "prop-2",
+        contractId: "contract-2",
+        amount: 5200.0,
+        amountCents: 520_000,
+        paidAt: marchTimestamp,
+        referenceMonth: "03/2026",
+        description: "Recebimento de aluguel - 03/2026",
+        createdAt: marchTimestamp,
+        reversedAt: marchTimestamp + 60_000,
+        reversedBy: "user-1",
+        reversalReason: "Baixa incorreta",
+      },
+    );
+
+    const report = await getOwnerPayoutReport.execute({
+      ownerId: owner1.id,
+      referenceMonth: "03/2026",
+    });
+
+    assert.strictEqual(report.totalPaymentsCount, 1);
+    assert.strictEqual(report.items[0].paymentId, "pay-active");
+    assert.strictEqual(report.totalGrossAmount, 3500.0);
+    assert.strictEqual(report.totalAdminFeeAmount, 350.0);
+    assert.strictEqual(report.totalNetAmount, 3150.0);
+  });
+
+  it("usa a taxa de administração global configurada na tela de Pagamentos quando não informada no filtro", async () => {
+    const { ownerRepo, propertyRepo, historyRepo, clientRepo, owner1 } = setup();
+    const financialRepo = new MockFinancialRepository();
+    financialRepo.settings.adminFeeBasisPoints = 850; // 8,5%
+
+    const useCase = new GetOwnerPayoutReport(
+      ownerRepo,
+      propertyRepo,
+      historyRepo,
+      clientRepo,
+      financialRepo,
+    );
+
+    const marchTimestamp = Date.UTC(2026, 2, 10);
+    historyRepo.payments.push({
+      id: "pay-global-fee",
+      propertyId: "prop-1",
+      contractId: "contract-1",
+      amount: 1234.56,
+      amountCents: 123_456,
+      paidAt: marchTimestamp,
+      referenceMonth: "03/2026",
+      description: "Recebimento de aluguel - 03/2026",
+      createdAt: marchTimestamp,
+    });
+
+    const reportWithGlobalFee = await useCase.execute({
+      ownerId: owner1.id,
+      referenceMonth: "03/2026",
+    });
+
+    assert.strictEqual(reportWithGlobalFee.adminFeePercent, 8.5);
+    assert.strictEqual(reportWithGlobalFee.totalGrossAmount, 1234.56);
+    assert.strictEqual(reportWithGlobalFee.totalAdminFeeAmount, 104.94);
+    assert.strictEqual(reportWithGlobalFee.totalNetAmount, 1129.62);
+
+    // Quando adminFeePercent é informado explicitamente, prevalece sobre a taxa global
+    const reportWithOverride = await useCase.execute({
+      ownerId: owner1.id,
+      referenceMonth: "03/2026",
+      adminFeePercent: 12,
+    });
+
+    assert.strictEqual(reportWithOverride.adminFeePercent, 12);
+    assert.strictEqual(reportWithOverride.totalAdminFeeAmount, 148.15);
+    assert.strictEqual(reportWithOverride.totalNetAmount, 1086.41);
+  });
+
+  it("filtra por imóvel específico do proprietário e rejeita imóvel de outro proprietário", async () => {
+    const { historyRepo, getOwnerPayoutReport, owner1 } = setup();
+    const marchTimestamp = Date.UTC(2026, 2, 10);
+
+    historyRepo.payments.push(
+      {
+        id: "pay-p1",
+        propertyId: "prop-1",
+        contractId: "contract-1",
+        amount: 3500.0,
+        amountCents: 350_000,
+        paidAt: marchTimestamp,
+        referenceMonth: "03/2026",
+        description: "Recebimento de aluguel - 03/2026",
+        createdAt: marchTimestamp,
+      },
+      {
+        id: "pay-p2",
+        propertyId: "prop-2",
+        contractId: "contract-2",
+        amount: 5200.0,
+        amountCents: 520_000,
+        paidAt: marchTimestamp,
+        referenceMonth: "03/2026",
+        description: "Recebimento de aluguel - 03/2026",
+        createdAt: marchTimestamp,
+      },
+    );
+
+    const report = await getOwnerPayoutReport.execute({
+      ownerId: owner1.id,
+      propertyId: "prop-1",
+      referenceMonth: "03/2026",
+    });
+
+    assert.strictEqual(report.totalPropertiesCount, 1);
+    assert.strictEqual(report.totalPaymentsCount, 1);
+    assert.strictEqual(report.totalGrossAmount, 3500.0);
+    assert.strictEqual(report.totalNetAmount, 3150.0);
+
+    await assert.rejects(
+      async () => {
+        await getOwnerPayoutReport.execute({
+          ownerId: owner1.id,
+          propertyId: "prop-3",
+          referenceMonth: "03/2026",
+        });
+      },
+      {
+        message: "O imóvel selecionado não pertence ao proprietário informado.",
+      },
+    );
   });
 });

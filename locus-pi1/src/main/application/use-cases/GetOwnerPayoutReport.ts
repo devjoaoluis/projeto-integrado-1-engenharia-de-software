@@ -2,7 +2,14 @@ import { IOwnerRepository } from "../../domain/repositories/IOwnerRepository";
 import { IPropertyRepository } from "../../domain/repositories/IPropertyRepository";
 import { IPropertyHistoryRepository } from "../../domain/repositories/IPropertyHistoryRepository";
 import { IClientRepository } from "../../domain/repositories/IClientRepository";
+import { IFinancialRepository } from "../../domain/repositories/IFinancialRepository";
 import { OwnerPayoutReport, OwnerPayoutItem } from "../../domain/entities/OwnerPayoutReport";
+
+const DEFAULT_ADMIN_FEE_BASIS_POINTS = 1_000; // 10%
+
+function calculateFeeCents(amountCents: number, feeBasisPoints: number): number {
+  return Number((BigInt(amountCents) * BigInt(feeBasisPoints) + 5_000n) / 10_000n);
+}
 
 export interface GetOwnerPayoutReportInput {
   ownerId: string;
@@ -25,6 +32,7 @@ export class GetOwnerPayoutReport {
     private propertyRepository: IPropertyRepository,
     private historyRepository: IPropertyHistoryRepository,
     private clientRepository?: IClientRepository,
+    private financialRepository?: IFinancialRepository,
   ) {}
 
   async execute(input: GetOwnerPayoutReportInput): Promise<OwnerPayoutReport> {
@@ -38,9 +46,26 @@ export class GetOwnerPayoutReport {
       throw new Error(`Proprietário com id "${ownerId}" não encontrado.`);
     }
 
-    const feePercent = input.adminFeePercent !== undefined ? input.adminFeePercent : 10;
-    if (typeof feePercent !== "number" || feePercent < 0 || feePercent > 100 || isNaN(feePercent)) {
-      throw new Error("A taxa de administração deve ser um número válido entre 0% e 100%.");
+    let feePercent: number;
+    let feeBasisPoints: number;
+    if (input.adminFeePercent !== undefined) {
+      if (
+        typeof input.adminFeePercent !== "number"
+        || !Number.isFinite(input.adminFeePercent)
+        || input.adminFeePercent < 0
+        || input.adminFeePercent > 100
+      ) {
+        throw new Error("A taxa de administração deve ser um número válido entre 0% e 100%.");
+      }
+      feePercent = input.adminFeePercent;
+      feeBasisPoints = Math.round(feePercent * 100);
+    } else if (this.financialRepository) {
+      const settings = await this.financialRepository.getGlobalSettings();
+      feeBasisPoints = settings.adminFeeBasisPoints;
+      feePercent = feeBasisPoints / 100;
+    } else {
+      feeBasisPoints = DEFAULT_ADMIN_FEE_BASIS_POINTS;
+      feePercent = feeBasisPoints / 100;
     }
 
     // Resolver mês e ano
@@ -56,12 +81,18 @@ export class GetOwnerPayoutReport {
     }
 
     const items: OwnerPayoutItem[] = [];
+    let totalGrossCents = 0;
+    let totalAdminFeeCents = 0;
+    let totalNetCents = 0;
 
     for (const property of ownerProperties) {
       const history = await this.historyRepository.findByPropertyId(property.id);
 
-      // Pagamentos recebidos para o imóvel dentro da competência mensal
+      // Pagamentos efetivamente recebidos (não estornados) dentro da competência mensal
       const matchedPayments = history.payments.filter((payment) => {
+        if (payment.reversedAt != null) return false;
+        if (payment.referenceMonth) return payment.referenceMonth === normalizedReferenceMonth;
+
         // Checagem 1: timestamp do pagamento dentro do mês de referência
         const paidAtDate = new Date(payment.paidAt);
         const inTimestampRange =
@@ -79,7 +110,6 @@ export class GetOwnerPayoutReport {
           desc.includes(`${String(month).padStart(2, "0")}/${shortYear}`) ||
           this.matchesMonthNameInPortuguese(desc, month, year);
 
-        if (payment.referenceMonth) return payment.referenceMonth === normalizedReferenceMonth;
         return inTimestampRange || hasExplicitRef;
       });
 
@@ -101,9 +131,13 @@ export class GetOwnerPayoutReport {
           }
         }
 
-        const grossAmount = Math.round(payment.amount * 100) / 100;
-        const adminFeeAmount = Math.round(grossAmount * (feePercent / 100) * 100) / 100;
-        const netAmount = Math.round((grossAmount - adminFeeAmount) * 100) / 100;
+        const grossCents = payment.amountCents ?? Math.round(payment.amount * 100);
+        const adminFeeCents = calculateFeeCents(grossCents, feeBasisPoints);
+        const netCents = grossCents - adminFeeCents;
+
+        totalGrossCents += grossCents;
+        totalAdminFeeCents += adminFeeCents;
+        totalNetCents += netCents;
 
         items.push({
           paymentId: payment.id,
@@ -116,10 +150,10 @@ export class GetOwnerPayoutReport {
           tenantName,
           paidAt: payment.paidAt,
           description: payment.description,
-          grossAmount,
+          grossAmount: grossCents / 100,
           adminFeePercent: feePercent,
-          adminFeeAmount,
-          netAmount,
+          adminFeeAmount: adminFeeCents / 100,
+          netAmount: netCents / 100,
         });
       }
     }
@@ -127,9 +161,9 @@ export class GetOwnerPayoutReport {
     // Ordenar itens por data de pagamento
     items.sort((a, b) => b.paidAt - a.paidAt);
 
-    const totalGrossAmount = Math.round(items.reduce((acc, i) => acc + i.grossAmount, 0) * 100) / 100;
-    const totalAdminFeeAmount = Math.round(items.reduce((acc, i) => acc + i.adminFeeAmount, 0) * 100) / 100;
-    const totalNetAmount = Math.round((totalGrossAmount - totalAdminFeeAmount) * 100) / 100;
+    const totalGrossAmount = totalGrossCents / 100;
+    const totalAdminFeeAmount = totalAdminFeeCents / 100;
+    const totalNetAmount = totalNetCents / 100;
 
     const issuedAt = input.currentTimestamp ?? Date.now();
 

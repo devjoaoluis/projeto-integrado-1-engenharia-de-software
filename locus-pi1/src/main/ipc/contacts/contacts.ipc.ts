@@ -40,7 +40,8 @@ export function registerContactsIpc() {
     ownerRepo,
     propertyRepo,
     historyRepo,
-    clientRepo
+    clientRepo,
+    financialRepo,
   );
   const generateOwnerPayoutPdf = new GenerateOwnerPayoutPdf();
   const financialReport = new GetFinancialReport(
@@ -104,7 +105,7 @@ export function registerContactsIpc() {
     return { success: true, filePath: targetPath, report };
   });
 
-  ipcMain.handle("owners:export-payout-pdf", async (_, params: ExportOwnerPayoutPdfParams) => {
+  const exportOwnerPayoutPdf = async (params: ExportOwnerPayoutPdfParams) => {
     const report = await getOwnerPayoutReport.execute(params);
     const pdfBytes = await generateOwnerPayoutPdf.execute(report);
 
@@ -131,7 +132,11 @@ export function registerContactsIpc() {
 
     await fs.promises.writeFile(targetPath, Buffer.from(pdfBytes));
     return { success: true, filePath: targetPath, report };
-  });
+  };
+
+  ipcMain.handle("owners:export-payout-pdf", async (_, params: ExportOwnerPayoutPdfParams) =>
+    exportOwnerPayoutPdf(params),
+  );
 
   // Alias para repasses:*
   ipcMain.handle("repasses:get-report", async (_, params: GetOwnerPayoutReportInput) => {
@@ -141,16 +146,7 @@ export function registerContactsIpc() {
     const report = await getOwnerPayoutReport.execute(params);
     return await generateOwnerPayoutPdf.execute(report);
   });
-  ipcMain.handle("repasses:export-pdf", async (_, params: ExportOwnerPayoutPdfParams) => {
-    const report = await getOwnerPayoutReport.execute(params);
-    const pdfBytes = await generateOwnerPayoutPdf.execute(report);
-    let targetPath = params.targetPath;
-    if (!targetPath) {
-      const sanitizedName = (report.owner.name || "Proprietario").replace(/[^a-zA-Z0-9_-]/g, "_");
-      const sanitizedRef = report.referenceMonth.replace(/[^a-zA-Z0-9_-]/g, "_");
-      targetPath = params.defaultFileName || `Relatorio_Repasse_${sanitizedName}_${sanitizedRef}.pdf`;
-    }
-    await fs.promises.writeFile(targetPath, Buffer.from(pdfBytes));
-    return { success: true, filePath: targetPath, report };
-  });
+  ipcMain.handle("repasses:export-pdf", async (_, params: ExportOwnerPayoutPdfParams) =>
+    exportOwnerPayoutPdf(params),
+  );
 }
