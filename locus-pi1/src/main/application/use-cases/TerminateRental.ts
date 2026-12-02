@@ -79,8 +79,10 @@ export class TerminateRental {
     }
 
     // HU-14: Validar se o contrato/vínculo está ativo antes de permitir o encerramento
-    if (this.historyRepository) {
-      const history = await this.historyRepository.findByPropertyId(rental.propertyId);
+    const history = this.historyRepository
+      ? await this.historyRepository.findByPropertyId(rental.propertyId)
+      : null;
+    if (history) {
       const contract = history.contracts.find((c) => c.rentalId === rental.id);
       if (contract && contract.status !== "ACTIVE") {
         throw new Error("Este contrato de locação já foi encerrado ou cancelado.");
@@ -89,19 +91,20 @@ export class TerminateRental {
 
     // Impedir encerramento de locação principal enquanto houver sublocação ativa vinculada
     const propertyRentals = await this.rentalRepository.findByPropertyId(rental.propertyId);
-    const hasActiveSublet = propertyRentals.some((r) => r.id !== rental.id && r.parentRentalId === rental.id);
+    const hasActiveSublet = propertyRentals.some((r) => {
+      if (r.id === rental.id || r.parentRentalId !== rental.id) return false;
+      if (!history) return true;
+      const subletContract = history.contracts.find((c) => c.rentalId === r.id);
+      return !subletContract || subletContract.status === "ACTIVE";
+    });
     if (hasActiveSublet) {
       throw new Error("Não é possível encerrar a locação principal enquanto houver sublocação ativa vinculada.");
     }
 
     // RN03: Se as chaves foram entregues, a vistoria de saída é obrigatória para encerrar a locação
     if (this.inspectionRepository && rental.keysReleasedAt !== null) {
-      let contractId: string | null = null;
-      if (this.historyRepository) {
-        const history = await this.historyRepository.findByPropertyId(rental.propertyId);
-        const contract = history.contracts.find((c) => c.rentalId === rental.id);
-        if (contract) contractId = contract.id;
-      }
+      const contract = history?.contracts.find((c) => c.rentalId === rental.id);
+      const contractId = contract ? contract.id : null;
 
       const inspections = contractId
         ? await this.inspectionRepository.findByContractId(contractId)

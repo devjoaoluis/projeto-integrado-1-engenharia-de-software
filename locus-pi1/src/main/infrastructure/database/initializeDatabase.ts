@@ -133,6 +133,76 @@ CREATE UNIQUE INDEX IF NOT EXISTS rentals_property_tenant_unique ON rentals(prop
   await client.execute(
     "UPDATE property_payments SET amount_cents = CAST(ROUND(amount * 100) AS INTEGER) WHERE amount_cents IS NULL",
   );
+  const paymentTableSqlResult = await client.execute(
+    "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'property_payments'",
+  );
+  const paymentTableSql = String(paymentTableSqlResult.rows[0]?.sql ?? "");
+  if (
+    paymentTableSql.includes("property_payments_reversal_check") &&
+    /"reversed_by"\s+IS\s+NOT\s+NULL/i.test(paymentTableSql)
+  ) {
+    const paymentCols = [
+      "id",
+      "property_id",
+      "contract_id",
+      "amount",
+      "paid_at",
+      "description",
+      "created_at",
+      "reference_month",
+      "due_date",
+      "receipt_path",
+      "amount_cents",
+      "principal_amount_cents",
+      "rent_amount_cents",
+      "expenses_amount_cents",
+      "fine_amount_cents",
+      "interest_amount_cents",
+      "created_by",
+      "reversed_at",
+      "reversed_by",
+      "reversal_reason",
+    ].join(", ");
+    await client.execute("PRAGMA foreign_keys = OFF");
+    try {
+      await client.executeMultiple(`
+        CREATE TABLE "property_payments_migrated" (
+          "id" text PRIMARY KEY NOT NULL,
+          "property_id" text NOT NULL,
+          "contract_id" text NOT NULL,
+          "amount" real NOT NULL,
+          "paid_at" integer NOT NULL,
+          "description" text NOT NULL,
+          "created_at" integer NOT NULL,
+          "reference_month" text,
+          "due_date" integer,
+          "receipt_path" text,
+          "amount_cents" integer,
+          "principal_amount_cents" integer,
+          "rent_amount_cents" integer,
+          "expenses_amount_cents" integer,
+          "fine_amount_cents" integer,
+          "interest_amount_cents" integer,
+          "created_by" text,
+          "reversed_at" integer,
+          "reversed_by" text,
+          "reversal_reason" text,
+          FOREIGN KEY ("property_id") REFERENCES "properties"("id") ON UPDATE no action ON DELETE restrict,
+          FOREIGN KEY ("contract_id","property_id") REFERENCES "property_contracts"("id","property_id") ON UPDATE no action ON DELETE restrict,
+          CONSTRAINT "property_payments_amount_check" CHECK("property_payments_migrated"."amount" > 0),
+          CONSTRAINT "property_payments_amount_cents_check" CHECK("property_payments_migrated"."amount_cents" IS NULL OR "property_payments_migrated"."amount_cents" > 0),
+          CONSTRAINT "property_payments_reversal_check" CHECK(("property_payments_migrated"."reversed_at" IS NULL AND "property_payments_migrated"."reversed_by" IS NULL) OR ("property_payments_migrated"."reversed_at" >= 0)),
+          CONSTRAINT "property_payments_date_check" CHECK("property_payments_migrated"."paid_at" >= 0)
+        );
+        INSERT INTO "property_payments_migrated" (${paymentCols}) SELECT ${paymentCols} FROM "property_payments";
+        DROP TABLE "property_payments";
+        ALTER TABLE "property_payments_migrated" RENAME TO "property_payments";
+        CREATE INDEX IF NOT EXISTS "property_payments_property_date_idx" ON "property_payments" ("property_id","paid_at");
+      `);
+    } finally {
+      await client.execute("PRAGMA foreign_keys = ON");
+    }
+  }
   await client.execute("DROP INDEX IF EXISTS property_payments_contract_reference_unique");
   await client.execute(`CREATE INDEX IF NOT EXISTS property_payments_contract_reference_idx
     ON property_payments (contract_id, reference_month)`);
