@@ -1,5 +1,6 @@
 import { Property, PropertyStatus } from "../../domain/entities/Property";
 import { IPropertyRepository } from "../../domain/repositories/IPropertyRepository";
+import { IRentalRepository } from "../../domain/repositories/IRentalRepository";
 
 export interface UpdatePropertyDTO {
   id: string;
@@ -19,7 +20,10 @@ export interface UpdatePropertyDTO {
 }
 
 export class UpdateProperty {
-  constructor(private propertyRepository: IPropertyRepository) {}
+  constructor(
+    private propertyRepository: IPropertyRepository,
+    private rentalRepository?: IRentalRepository,
+  ) {}
 
   async execute(dto: UpdatePropertyDTO): Promise<Property> {
     if (dto.bedrooms !== undefined && dto.bedrooms !== null &&
@@ -72,11 +76,21 @@ export class UpdateProperty {
       property.registrationDate = dto.registrationDate || null;
     }
     if (dto.ownerId !== undefined) {
-      property.ownerId = dto.ownerId || null;
+      const trimmedOwnerId = typeof dto.ownerId === "string" ? dto.ownerId.trim() : "";
+      if (!trimmedOwnerId) {
+        throw new Error("O proprietário do imóvel é obrigatório.");
+      }
+      property.ownerId = trimmedOwnerId;
     }
     if (dto.status !== undefined) {
       if (dto.status !== PropertyStatus.DISPONIVEL && dto.status !== PropertyStatus.ALUGADO) {
         throw new Error("Status do imóvel inválido. O ciclo permite apenas DISPONIVEL e ALUGADO.");
+      }
+      if (dto.status === PropertyStatus.DISPONIVEL && this.rentalRepository) {
+        const activeRentals = await this.rentalRepository.findByPropertyId(property.id);
+        if (activeRentals.length > 0) {
+          throw new Error("O imóvel possui locação ativa e deve permanecer com status ALUGADO.");
+        }
       }
       property.status = dto.status;
     }
