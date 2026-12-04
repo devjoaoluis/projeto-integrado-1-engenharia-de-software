@@ -1,6 +1,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert";
 import { CalculateDailyLateFee } from "../CalculateDailyLateFee";
+import { NoInterestLateFeeStrategy } from "../../strategies/LateFeeStrategy";
 
 describe("CalculateDailyLateFee Use Case", () => {
   const calculator = new CalculateDailyLateFee();
@@ -110,6 +111,23 @@ describe("CalculateDailyLateFee Use Case", () => {
     assert.equal(result.monthlyInterestRatePercentage, 2);
     assert.equal(result.fineAmount, 5);
     assert.equal(result.interestAmount, 0.07);
+  });
+
+  it("supports the no-interest strategy without changing the configured fine", () => {
+    const result = calculator.execute({
+      originalAmount: 100,
+      dueDate: "2026-05-10",
+      calculationDate: "2026-05-11",
+    }, {
+      graceDays: 0,
+      fineRateBasisPoints: 500,
+      monthlyInterestBasisPoints: 200,
+    }, new NoInterestLateFeeStrategy());
+
+    assert.equal(result.fineAmount, 5);
+    assert.equal(result.monthlyInterestRatePercentage, 0);
+    assert.equal(result.interestAmount, 0);
+    assert.equal(result.totalAmountDue, 105);
   });
 
   it("should throw error if original amount is invalid or non-positive", () => {

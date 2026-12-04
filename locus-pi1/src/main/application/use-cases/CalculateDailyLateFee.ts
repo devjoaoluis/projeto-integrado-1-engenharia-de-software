@@ -1,5 +1,10 @@
-import { DEFAULT_FINANCIAL_LATE_RULES, FinancialLateRules, calcularEncargos } from "../../domain/entities/FinancialCharges";
+import { DEFAULT_FINANCIAL_LATE_RULES, FinancialLateRules } from "../../domain/entities/FinancialCharges";
 import { DailyLateFeeCalculation } from "../../domain/entities/LateFee";
+import {
+  ConfiguredLateFeeStrategy,
+  LateFeeStrategy,
+  NoInterestLateFeeStrategy,
+} from "../strategies/LateFeeStrategy";
 
 export interface CalculateDailyLateFeeDTO {
   originalAmount: number;
@@ -29,9 +34,13 @@ function dateOnly(value: string | Date, fieldName: string): string {
 }
 
 export class CalculateDailyLateFee {
+  private readonly configuredStrategy = new ConfiguredLateFeeStrategy();
+  private readonly noInterestStrategy = new NoInterestLateFeeStrategy();
+
   execute(
     dto: CalculateDailyLateFeeDTO,
     rules: FinancialLateRules = DEFAULT_FINANCIAL_LATE_RULES,
+    strategy?: LateFeeStrategy,
   ): DailyLateFeeCalculation {
     if (dto.originalAmount === undefined || dto.originalAmount === null || !Number.isFinite(dto.originalAmount)) {
       throw new Error("Original amount is required and must be a valid number");
@@ -42,21 +51,24 @@ export class CalculateDailyLateFee {
     if (!Number.isSafeInteger(amountCents)) throw new Error("Original amount is outside the supported range");
     const dueDate = dateOnly(dto.dueDate, "Due date");
     const calculationDate = dateOnly(dto.calculationDate ?? new Date(), "Calculation date");
-    const charges = calcularEncargos({ amountCents, dueDate }, rules, calculationDate);
-    const dailyInterestRatePercentage = rules.monthlyInterestBasisPoints / 100 / 30;
+    const selectedStrategy = strategy ?? (
+      rules.monthlyInterestBasisPoints === 0 ? this.noInterestStrategy : this.configuredStrategy
+    );
+    const calculation = selectedStrategy.calculate({ amountCents, dueDate }, rules, calculationDate);
+    const dailyInterestRatePercentage = calculation.monthlyInterestBasisPoints / 100 / 30;
 
     return {
       originalAmount: amountCents / 100,
       dueDate,
       calculationDate,
-      daysOverdue: charges.diasAtraso,
+      daysOverdue: calculation.charges.diasAtraso,
       finePercentage: rules.fineRateBasisPoints / 100,
-      fineAmount: charges.multa / 100,
+      fineAmount: calculation.charges.multa / 100,
       dailyInterestRatePercentage,
-      monthlyInterestRatePercentage: rules.monthlyInterestBasisPoints / 100,
-      interestAmount: charges.juros / 100,
-      totalLateFee: (charges.multa + charges.juros) / 100,
-      totalAmountDue: charges.total / 100,
+      monthlyInterestRatePercentage: calculation.monthlyInterestBasisPoints / 100,
+      interestAmount: calculation.charges.juros / 100,
+      totalLateFee: (calculation.charges.multa + calculation.charges.juros) / 100,
+      totalAmountDue: calculation.charges.total / 100,
     };
   }
 }

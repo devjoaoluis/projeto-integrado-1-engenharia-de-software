@@ -146,6 +146,8 @@ contextBridge.exposeInMainWorld("api", {
       ipcRenderer.invoke("rentals:release-keys", id),
     getTerminationSummary: (id: string) =>
       ipcRenderer.invoke("rentals:get-termination-summary", id),
+    getOverview: (id: string) =>
+      ipcRenderer.invoke("rentals:overview", id),
     terminate: (
       data: import("../main/application/use-cases/TerminateRental").TerminateRentalDTO | string
     ) =>

@@ -3,6 +3,7 @@ import path from "node:path";
 import fs from "node:fs/promises";
 import { z } from "zod";
 import { InspectionDetails, InspectionMedia } from "../../domain/entities/Inspection";
+import { InspectionFactory } from "../../domain/factories/InspectionFactory";
 import { MediaType } from "../../domain/entities/PropertyMedia";
 import { IInspectionRepository } from "../../domain/repositories/IInspectionRepository";
 import { IPropertyRepository } from "../../domain/repositories/IPropertyRepository";
@@ -82,16 +83,16 @@ export class RecordExitInspection {
         });
       }
 
-      return await this.inspectionRepository.create({
+      const inspection = InspectionFactory.create("EXIT", {
         id,
         propertyId: data.propertyId,
         contractId: data.contractId,
-        type: "EXIT",
         inspectedAt: data.inspectedAt,
         description: data.description,
         reportReference: data.reportReference ?? null,
         createdAt,
-      }, media);
+      });
+      return await this.inspectionRepository.create(inspection, media);
     } catch (error) {
       for (const filePath of copiedPaths) {
         try { await this.fileStorage.delete(filePath); }
