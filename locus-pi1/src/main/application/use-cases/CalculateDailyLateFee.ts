@@ -34,8 +34,10 @@ function dateOnly(value: string | Date, fieldName: string): string {
 }
 
 export class CalculateDailyLateFee {
-  private readonly configuredStrategy = new ConfiguredLateFeeStrategy();
-  private readonly noInterestStrategy = new NoInterestLateFeeStrategy();
+  constructor(
+    private readonly defaultStrategy: LateFeeStrategy = new ConfiguredLateFeeStrategy(),
+    private readonly noInterestStrategy: LateFeeStrategy = new NoInterestLateFeeStrategy(),
+  ) {}
 
   execute(
     dto: CalculateDailyLateFeeDTO,
@@ -52,7 +54,7 @@ export class CalculateDailyLateFee {
     const dueDate = dateOnly(dto.dueDate, "Due date");
     const calculationDate = dateOnly(dto.calculationDate ?? new Date(), "Calculation date");
     const selectedStrategy = strategy ?? (
-      rules.monthlyInterestBasisPoints === 0 ? this.noInterestStrategy : this.configuredStrategy
+      rules.monthlyInterestBasisPoints === 0 ? this.noInterestStrategy : this.defaultStrategy
     );
     const calculation = selectedStrategy.calculate({ amountCents, dueDate }, rules, calculationDate);
     const dailyInterestRatePercentage = calculation.monthlyInterestBasisPoints / 100 / 30;
