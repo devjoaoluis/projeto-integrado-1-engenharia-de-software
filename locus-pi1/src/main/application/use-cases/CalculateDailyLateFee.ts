@@ -1,10 +1,16 @@
-import { DEFAULT_FINANCIAL_LATE_RULES, FinancialLateRules, calcularEncargos } from "../../domain/entities/FinancialCharges";
+import {
+  DEFAULT_FINANCIAL_LATE_RULES,
+  FinancialLateRules,
+} from "../../domain/entities/FinancialCharges";
+import { ILateFeeStrategy } from "../../domain/entities/ILateFeeStrategy";
 import { DailyLateFeeCalculation } from "../../domain/entities/LateFee";
+import { GlobalRulesLateFeeStrategy } from "../finance/strategies/GlobalRulesLateFeeStrategy";
 
 export interface CalculateDailyLateFeeDTO {
   originalAmount: number;
   dueDate: string | Date;
   calculationDate?: string | Date;
+  contractId?: string;
 }
 
 function dateOnly(value: string | Date, fieldName: string): string {
@@ -29,9 +35,20 @@ function dateOnly(value: string | Date, fieldName: string): string {
 }
 
 export class CalculateDailyLateFee {
+  private strategy: ILateFeeStrategy;
+
+  constructor(strategy: ILateFeeStrategy = new GlobalRulesLateFeeStrategy()) {
+    this.strategy = strategy;
+  }
+
+  setStrategy(strategy: ILateFeeStrategy): void {
+    this.strategy = strategy;
+  }
+
   execute(
     dto: CalculateDailyLateFeeDTO,
     rules: FinancialLateRules = DEFAULT_FINANCIAL_LATE_RULES,
+    strategy: ILateFeeStrategy = this.strategy,
   ): DailyLateFeeCalculation {
     if (dto.originalAmount === undefined || dto.originalAmount === null || !Number.isFinite(dto.originalAmount)) {
       throw new Error("Original amount is required and must be a valid number");
@@ -42,7 +59,12 @@ export class CalculateDailyLateFee {
     if (!Number.isSafeInteger(amountCents)) throw new Error("Original amount is outside the supported range");
     const dueDate = dateOnly(dto.dueDate, "Due date");
     const calculationDate = dateOnly(dto.calculationDate ?? new Date(), "Calculation date");
-    const charges = calcularEncargos({ amountCents, dueDate }, rules, calculationDate);
+
+    const charges = strategy.calculate(
+      { amountCents, dueDate },
+      { rules, calculationDate },
+    );
+
     const dailyInterestRatePercentage = rules.monthlyInterestBasisPoints / 100 / 30;
 
     return {
