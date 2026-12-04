@@ -20,6 +20,7 @@ import { DrizzlePropertyRepository } from "../../infrastructure/repositories/Dri
 import { DrizzlePropertyMediaRepository } from "../../infrastructure/repositories/DrizzlePropertyMediaRepository";
 import { DrizzleRentalRepository } from "../../infrastructure/repositories/DrizzleRentalRepository";
 import { LocalFileStorage } from "../../infrastructure/filesystem/LocalFileStorage";
+import { PropertyController } from "../../application/controllers/PropertyController";
 
 export function registerPropertiesIpc() {
   const propertyRepo = new DrizzlePropertyRepository();
@@ -39,12 +40,20 @@ export function registerPropertiesIpc() {
     new DrizzlePropertyHistoryRepository(),
     new DrizzleRentalRepository()
   );
+  const controller = new PropertyController(
+    createProperty,
+    getProperty,
+    listProperties,
+    searchProperties,
+    updateProperty,
+    deleteProperty,
+  );
 
   // CREATE
   ipcMain.handle(
     "properties:create",
     async (_, data: CreatePropertyDTO & { bairro?: string }) => {
-      return await createProperty.execute({ ...data, neighborhood: data.neighborhood ?? data.bairro });
+      return await controller.create({ ...data, neighborhood: data.neighborhood ?? data.bairro });
     }
   );
 
@@ -52,7 +61,7 @@ export function registerPropertiesIpc() {
   ipcMain.handle(
     "properties:get",
     async (_, id: string) => {
-      return await getProperty.execute(id);
+      return await controller.get(id);
     }
   );
 
@@ -60,14 +69,14 @@ export function registerPropertiesIpc() {
   ipcMain.handle(
     "properties:list",
     async () => {
-      return await listProperties.execute();
+      return await controller.list();
     }
   );
 
   // SEARCH
   ipcMain.handle("properties:search", async (_, data: SearchPropertiesDTO) => {
     try {
-      return await searchProperties.execute(data || {});
+      return await controller.search(data || {});
     } catch (e: unknown) {
       if (e instanceof ZodError) {
         return { error: true, message: "Validation error", details: e.issues };
@@ -80,7 +89,7 @@ export function registerPropertiesIpc() {
   ipcMain.handle(
     "properties:update",
     async (_, data: UpdatePropertyDTO & { bairro?: string }) => {
-      return await updateProperty.execute({ ...data, neighborhood: data.neighborhood ?? data.bairro });
+      return await controller.update({ ...data, neighborhood: data.neighborhood ?? data.bairro });
     }
   );
 
@@ -88,11 +97,7 @@ export function registerPropertiesIpc() {
   ipcMain.handle(
     "properties:delete",
     async (_, id: string) => {
-      await deleteProperty.execute(id);
-
-      return {
-        success: true,
-      };
+      return await controller.delete(id);
     }
   );
 }
