@@ -12,8 +12,6 @@ locus-pi1/.vite
 locus-pi1/out
 locus-pi1/dist
 locus-pi1/test-userdata
-front-end/dist
-front-end/node_modules
 
 # Logs
 **/*.log

@@ -70,18 +70,7 @@ docker compose down -v
 
 ---
 
-## 🌐 5. Executar o Protótipo Web Estático (front-end)
-
-Caso queira subir o servidor Vite do protótipo estático localizado na pasta `front-end`:
-
-```bash
-docker compose --profile web up --build frontend-web
-```
-Acesse em: **http://localhost:5173**
-
----
-
-## 🛠️ 6. Uso com Docker puro (sem Compose)
+## 🛠️ 5. Uso com Docker puro (sem Compose)
 
 Se preferir utilizar apenas os comandos nativos do Docker CLI:
 

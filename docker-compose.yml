@@ -43,17 +43,6 @@ services:
     volumes:
       - ./dist-packages:/app/locus-pi1/out
 
-  frontend-web:
-    build:
-      context: ./front-end
-      dockerfile: Dockerfile
-    container_name: locus-frontend-web
-    ports:
-      - "5173:5173"
-    profiles:
-      - web
-      - all
-
 volumes:
   locus-data:
     name: locus-pi1-data
