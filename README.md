@@ -141,8 +141,8 @@ docker compose run --rm typecheck
 
 ## Participantes
 
-* **João Luis** — [@devjoaoluis](https://github.com/devjoaoluis)
-* **Ryan Lopes** — [@ryanlbb](https://github.com/ryanlbb)
+* **João Luis Gomes Torres** — [@devjoaoluis](https://github.com/devjoaoluis)
+* **Ryan Lopes Braga Brito** — [@ryanlbb](https://github.com/ryanlbb)
 * **Henrique Costa Cavalcante** — [@Hcosta-Code](https://github.com/Hcosta-Code)
-* **Clara** — [@mclarazmarques](https://github.com/mclarazmarques)
-* **Nayra Kethillyn** — [@Nayyra](https://github.com/Nayyra)
+* **Maria Clara Zacarias Marques** — [@mclarazmarques](https://github.com/mclarazmarques)
+* **Nayra Kethillyn da Costa Dantas** — [@Nayyra](https://github.com/Nayyra)
